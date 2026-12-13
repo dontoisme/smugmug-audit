@@ -16,7 +16,7 @@ SmugMug stores an MD5 of every original you upload (`ArchivedMD5`). Hashing your
 
 - duplicate folders with the same files (counted once)
 - camera filename wraparound (`IMG_0001.JPG` exists once every 10,000 shots)
-- edited exports vs. untouched originals — reported separately as *name-only* matches, so you know the original isn't actually backed up
+- edited exports vs. untouched originals — reported separately as *name-only* matches (same filename **and** same capture date per SmugMug's EXIF), so you know the original isn't actually backed up. Filename alone is useless: cameras and iPhones both write `IMG_xxxx`.
 
 ## Requirements
 
@@ -75,7 +75,7 @@ Photos and video (`jpg heic png tif mov mp4 cr2 cr3 nef arw dng raf orf rw2 …`
 
 ## Customizing
 
-- Backup folder name: edit `RAW_FOLDER` in `src/compare.ts` (matches a top-level SmugMug folder).
+- Backup folder: `pnpm compare --folder "Raw Photos"` (a top-level SmugMug folder; default `Raw Photos`).
 - Months are inferred from folder names like `2023/2023-08-07` or `2023_08_07`; otherwise from file modification time (marked `*`).
 
 ## Privacy

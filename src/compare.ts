@@ -8,7 +8,7 @@ import type { RemoteImage } from "./scan-smugmug.ts";
 
 const args = process.argv.slice(2);
 const sdFile = args.includes("--sd") ? args[args.indexOf("--sd") + 1] : null;
-const RAW_FOLDER = /^raw(\/|$)/i; // top-level SmugMug folder named "Raw"
+const RAW_FOLDER = new RegExp(`^${(args.includes("--folder") ? args[args.indexOf("--folder") + 1] : "Raw Photos").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(/|$)`, "i"); // --folder "<top-level SmugMug folder>"
 
 const readJsonl = <T>(f: string): T[] =>
   readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
@@ -34,12 +34,19 @@ function match(f: LocalFile): { kind: Match; hits: RemoteImage[] } {
   if (h) return { kind: "exact", hits: h };
   h = byNameSize.get(`${f.name.toLowerCase()}|${f.size}`);
   if (h) return { kind: "name+size", hits: h };
-  // Name-only: SmugMug copy may be an edited/exported version. Camera filenames wrap at 9999,
-  // so only trust it if the year in the local path matches the SmugMug path or upload year.
-  const y = yearMonth(f.path)?.slice(0, 4);
-  h = byName.get(f.name.toLowerCase())?.filter((r) => !y || r.path.includes(y) || r.uploaded?.startsWith(y) || r.taken?.startsWith(y));
+  // Name-only: SmugMug copy may be an edited/exported version of the same shot. But camera AND
+  // iPhone filenames are both IMG_xxxx and wrap at 9999, so a bare name match is meaningless in a
+  // big account. Only accept it when SmugMug's capture date is within a day of the local shoot date.
+  const day = shootDay(f);
+  h = byName.get(f.name.toLowerCase())?.filter((r) => r.taken && Math.abs(Date.parse(r.taken.slice(0, 10)) - day) <= 86_400_000);
   if (h?.length) return { kind: "name-only", hits: h };
   return { kind: "missing", hits: [] };
+}
+
+// Shoot date: from a "YYYY-MM-DD" / "YYYY_MM_DD" folder in the path, else file modification time.
+function shootDay(f: LocalFile): number {
+  const m = f.path.match(/(?:^|\/)((?:19|20)\d\d)[-_](\d\d)[-_](\d\d)(?:\/|$)/);
+  return m ? Date.parse(`${m[1]}-${m[2]}-${m[3]}`) : Date.parse(new Date(f.mtime).toISOString().slice(0, 10));
 }
 
 // "2023/2023-08-07/IMG.JPG" or "2022_08_09/IMG.JPG" -> "2023-08"
