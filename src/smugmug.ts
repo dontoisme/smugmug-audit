@@ -15,6 +15,7 @@ export interface Creds {
   apiSecret: string;
   token?: string;
   tokenSecret?: string;
+  access?: "Read" | "Modify";
 }
 
 export function loadCreds(): Creds | null {
@@ -101,4 +102,27 @@ export async function getAll(creds: Creds, path: string, key: string, query: Rec
     q = {}; // NextPage already carries start/count and filters
   }
   return out;
+}
+
+/** Authenticated JSON POST (create folders/albums). Body is JSON, so it is not part of the OAuth signature. */
+export async function post(creds: Creds, path: string, body: unknown): Promise<any> {
+  if (!creds.token || !creds.tokenSecret) throw new Error("Not authorized yet. Run: pnpm auth --write");
+  const url = path.startsWith("http") ? path : API + path;
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Authorization: signedHeader("POST", url, creds, { key: creds.token, secret: creds.tokenSecret }),
+      },
+      body: JSON.stringify(body),
+    });
+    if (res.ok) return res.json();
+    if ((res.status === 429 || res.status >= 500) && attempt < 5) {
+      await sleep(2000 * 2 ** attempt);
+      continue;
+    }
+    throw new Error(`POST ${url} -> ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  }
 }

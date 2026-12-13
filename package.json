@@ -23,7 +23,8 @@
     "auth": "tsx src/auth.ts",
     "scan:local": "tsx src/scan-local.ts",
     "scan:smugmug": "tsx src/scan-smugmug.ts",
-    "compare": "tsx src/compare.ts"
+    "compare": "tsx src/compare.ts",
+    "upload": "tsx src/upload.ts"
   },
   "devDependencies": {
     "tsx": "^4.19.0",

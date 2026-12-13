@@ -2,7 +2,7 @@
 
 Find out which of your photos are **not** backed up to SmugMug — and whether it's safe to wipe that old SD card.
 
-A small, read-only TypeScript CLI that compares your local photo folders (and memory cards) against your SmugMug account **by file content (MD5)**, not just filename. It never uploads, modifies, or deletes anything.
+A small TypeScript CLI that compares your local photo folders (and memory cards) against your SmugMug account **by file content (MD5)**, not just filename. Scanning and comparing are read-only. An optional `upload` command fills the gaps; it never deletes or replaces anything.
 
 ## What it answers
 
@@ -33,7 +33,7 @@ pnpm install
 pnpm auth        # paste API key + secret, approve in browser, paste the 6-digit code
 ```
 
-`pnpm auth` requests **read-only** access. Credentials are stored at `~/.config/smugmug-audit/credentials.json` with `600` permissions — outside the repo, never committed.
+`pnpm auth` requests **read-only** access; `pnpm auth --write` adds upload access for `pnpm upload`. Credentials are stored at `~/.config/smugmug-audit/credentials.json` with `600` permissions — outside the repo, never committed.
 
 ## Usage
 
@@ -49,7 +49,15 @@ pnpm scan:local --out data/sdcard.jsonl /Volumes/EOS_DIGITAL
 
 # 4. Compare
 pnpm compare --sd data/sdcard.jsonl
+
+# 5. (optional) Upload what's missing from the backup folder
+pnpm auth --write              # one-time: grant upload access
+pnpm upload                    # dry run: shows every album and file count, uploads nothing
+pnpm upload --go --limit 1     # upload one file as a test
+pnpm upload --go               # upload the rest (resumable; re-run to retry failures)
 ```
+
+`upload` only takes files from date-named folders (`2023/2023-08-07/` or `2023_08_07/`), uploads each photo once even if it's in two folders, and puts it in `<folder>/<YYYY>/<YYYY_MM_DD>` albums, creating them as **Private** unless you pass `--privacy`. Each upload sends the file's MD5 so SmugMug rejects corrupted transfers. It never deletes or replaces anything. Filter with `--from 2023-05 --to 2024-12`, or `--skip-elsewhere` to skip photos already on SmugMug outside the backup folder.
 
 Output lands in `data/` (gitignored):
 
