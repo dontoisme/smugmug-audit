@@ -1,0 +1,9 @@
+node_modules/
+# Scan output contains your file paths, filenames and checksums: never commit
+data/
+*.jsonl
+# Credentials live in ~/.config/smugmug-audit/, but guard against strays
+credentials.json
+.env
+.env.*
+.DS_Store

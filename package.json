@@ -1,0 +1,33 @@
+{
+  "name": "smugmug-audit",
+  "version": "0.1.0",
+  "description": "Read-only CLI that compares local photo folders and SD cards against your SmugMug account by MD5 to find what is not backed up",
+  "license": "MIT",
+  "repository": "github:dontoisme/smugmug-audit",
+  "keywords": [
+    "smugmug",
+    "photo-backup",
+    "backup-verification",
+    "sd-card",
+    "photography",
+    "md5",
+    "cli",
+    "typescript"
+  ],
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "auth": "tsx src/auth.ts",
+    "scan:local": "tsx src/scan-local.ts",
+    "scan:smugmug": "tsx src/scan-smugmug.ts",
+    "compare": "tsx src/compare.ts"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.0",
+    "@types/node": "^20.0.0",
+    "typescript": "^5.6.0"
+  }
+}
