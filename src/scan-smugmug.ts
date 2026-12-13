@@ -4,6 +4,7 @@
 import { writeFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { loadCreds, get, getAll } from "./smugmug.ts";
+import { Bar, Spinner } from "./progress.ts";
 
 const args = process.argv.slice(2);
 const out = args.includes("--out") ? args[args.indexOf("--out") + 1] : "data/smugmug.jsonl";
@@ -28,33 +29,45 @@ const rootNode: string = user.Uris.Node.Uri;
 console.log(`Scanning SmugMug account ${user.NickName}...`);
 
 const images: RemoteImage[] = [];
-let albums = 0;
 
+// Phase 1: map the folder tree to find every album (fast; folders only).
+const albumList: { path: string; name: string; uri: string }[] = [];
+const spin = new Spinner("Mapping folders");
 async function walk(nodeUri: string, path: string) {
   const children = await getAll(creds!, `${nodeUri}!children`, "Node");
   for (const n of children) {
     const p = path ? `${path}/${n.Name}` : n.Name;
-    if (n.Type === "Folder") await walk(n.Uri, p);
-    else if (n.Type === "Album" && n.Uris?.Album?.Uri) {
-      const imgs = await getAll(creds!, `${n.Uris.Album.Uri}!images`, "AlbumImage");
-      for (const i of imgs)
-        images.push({
-          path: p,
-          album: n.Name,
-          name: i.FileName,
-          size: i.ArchivedSize ?? null,
-          md5: i.ArchivedMD5 ?? null,
-          uploaded: i.Date ?? null,
-          taken: i.DateTimeOriginal ?? null,
-          key: i.ImageKey,
-        });
-      albums++;
-      console.log(`  [${albums}] ${p}  (${imgs.length})`);
-    }
+    if (n.Type === "Folder") {
+      spin.update(`${albumList.length} albums found  ${p}`);
+      await walk(n.Uri, p);
+    } else if (n.Type === "Album" && n.Uris?.Album?.Uri) albumList.push({ path: p, name: n.Name, uri: n.Uris.Album.Uri });
   }
 }
-
 await walk(rootNode, "");
+spin.stop(`Found ${albumList.length} albums.`);
+
+// Phase 2: list images in each album, 3 albums at a time.
+const bar = new Bar({ label: "Albums", total: albumList.length });
+const queue = [...albumList];
+async function worker() {
+  for (let a; (a = queue.shift()); ) {
+    const imgs = await getAll(creds!, `${a.uri}!images`, "AlbumImage");
+    for (const i of imgs)
+      images.push({
+        path: a.path,
+        album: a.name,
+        name: i.FileName,
+        size: i.ArchivedSize ?? null,
+        md5: i.ArchivedMD5 ?? null,
+        uploaded: i.Date ?? null,
+        taken: i.DateTimeOriginal ?? null,
+        key: i.ImageKey,
+      });
+    bar.tick(1, 0, `${images.length} images  ${a.path}`);
+  }
+}
+await Promise.all(Array.from({ length: 3 }, worker));
+bar.finish();
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, images.map((i) => JSON.stringify(i)).join("\n") + "\n");
-console.log(`Wrote ${images.length} images from ${albums} albums to ${out}`);
+console.log(`Wrote ${images.length} images from ${albumList.length} albums to ${out}`);

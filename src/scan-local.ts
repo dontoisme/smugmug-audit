@@ -5,6 +5,7 @@ import { createReadStream, existsSync, readFileSync, writeFileSync, mkdirSync } 
 import { readdir, stat } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join, extname, dirname } from "node:path";
+import { Bar, Spinner, fmtBytes } from "./progress.ts";
 
 const MEDIA = new Set(
   "jpg jpeg heic heif png tif tiff gif mov mp4 m4v avi mts cr2 cr3 nef arw dng raf orf rw2 srw pef"
@@ -53,6 +54,7 @@ async function walk(dir: string) {
     } else if (e.isFile() && !e.name.startsWith("._") && MEDIA.has(extname(e.name).toLowerCase())) {
       const s = await stat(p);
       found.push({ path: p, size: s.size, mtime: Math.floor(s.mtimeMs) });
+      if (found.length % 200 === 0) spin.update(`${found.length} files  ${dir}`);
     }
   }
 }
@@ -63,30 +65,45 @@ const md5 = (p: string) =>
     createReadStream(p).on("data", (d) => h.update(d)).on("end", () => res(h.digest("hex"))).on("error", rej);
   });
 
+const spin = new Spinner("Finding media files");
 for (const r of roots) await walk(r);
-console.log(`Found ${found.length} media files. Hashing (cached where unchanged)...`);
+
+// Split into cached (unchanged) vs. needs hashing, so the bar reflects real work.
+const toHash = found.filter((f) => {
+  const c = cache.get(f.path);
+  return !(c && c.size === f.size && c.mtime === f.mtime);
+});
+const hashBytes = toHash.reduce((s, f) => s + f.size, 0);
+spin.stop(
+  `Found ${found.length} media files (${fmtBytes(found.reduce((s, f) => s + f.size, 0))}). ` +
+    `${found.length - toHash.length} unchanged since last scan; hashing ${toHash.length} (${fmtBytes(hashBytes)}).`,
+);
 
 const results: LocalFile[] = [];
-let done = 0, hashedBytes = 0;
-const t0 = Date.now();
+const bar = new Bar({ label: "Hashing", total: found.length, totalBytes: hashBytes });
 const queue = [...found];
 async function worker() {
   for (let f; (f = queue.shift()); ) {
     const c = cache.get(f.path);
     let sum: string;
+    let bytes = 0;
     if (c && c.size === f.size && c.mtime === f.mtime) sum = c.md5;
     else {
-      sum = await md5(f.path);
-      hashedBytes += f.size;
+      try {
+        sum = await md5(f.path);
+      } catch (e: any) {
+        bar.log(`  could not read ${f.path}: ${e.code ?? e.message}`);
+        bar.tick(1, f.size);
+        continue;
+      }
+      bytes = f.size;
     }
     results.push({ ...f, name: f.path.split("/").pop()!, md5: sum });
-    if (++done % 1000 === 0) {
-      const gb = (hashedBytes / 1e9).toFixed(1);
-      console.log(`  ${done}/${found.length}  (${gb} GB hashed, ${((Date.now() - t0) / 1000).toFixed(0)}s)`);
-    }
+    bar.tick(1, bytes, f.path);
   }
 }
 await Promise.all(Array.from({ length: 4 }, worker));
+bar.finish();
 
 results.sort((a, b) => a.path.localeCompare(b.path));
 mkdirSync(dirname(out), { recursive: true });

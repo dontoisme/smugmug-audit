@@ -61,7 +61,13 @@ Output lands in `data/` (gitignored):
 | `smugmug-only.txt` | On SmugMug but not on this machine |
 | `sdcard-unsafe.txt` | Files on the card that exist nowhere else — copy these before wiping |
 
-To watch the SmugMug scan live: `pnpm scan:smugmug > data/scan.log 2>&1 & tail -f data/scan.log`
+Both scans show a live progress bar with speed and time remaining:
+
+```
+Hashing [██████████████████░░░░░░░░░░░░░░░░░░░░░░]  45%  1802/3984  38 MB/s  2:14 elapsed  2:44 left  …/DCIM/101CANON/IMG_1031.JPG
+```
+
+Re-runs of `scan:local` skip unchanged files, so the bar only measures new work. When output is redirected to a file, they print a plain status line every 5 seconds instead.
 
 ## What gets scanned locally
 
