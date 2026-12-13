@@ -59,6 +59,8 @@ pnpm upload --go               # upload the rest (resumable; re-run to retry fai
 
 `upload` only takes files from date-named folders (`2023/2023-08-07/` or `2023_08_07/`), uploads each photo once even if it's in two folders, and puts it in `<folder>/<YYYY>/<YYYY_MM_DD>` albums, creating them as **Private** unless you pass `--privacy`. Each upload sends the file's MD5 so SmugMug rejects corrupted transfers. It never deletes or replaces anything. Filter with `--from 2023-05 --to 2024-12`, or `--skip-elsewhere` to skip photos already on SmugMug outside the backup folder.
 
+RAW files (CR2, NEF, ARW, DNG, …) are skipped by default because SmugMug only accepts them with its paid **Source** add-on; they are listed in `data/raw-not-uploaded.txt`. Pass `--include-raw` if your account has Source. Failed uploads are logged to `data/upload-failures.jsonl`.
+
 Output lands in `data/` (gitignored):
 
 | File | Contents |

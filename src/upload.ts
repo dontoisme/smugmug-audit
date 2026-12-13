@@ -7,10 +7,11 @@
 //   pnpm upload --go --limit 1       # upload a single file (good first test)
 //   Options: --from 2023-05  --to 2024-12  --folder "Raw Photos"  --privacy Private|Unlisted|Public
 //            --skip-elsewhere   (skip files already on SmugMug outside the backup folder)
+//            --include-raw      (upload RAW files too; SmugMug only accepts them with the Source add-on)
 //
 // Reads data/local.jsonl and data/smugmug.jsonl (run the scans first). Successful uploads are
 // appended to data/uploaded.jsonl so an interrupted run resumes where it stopped.
-import { createReadStream, existsSync, readFileSync, appendFileSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, appendFileSync, writeFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import { loadCreds, get, getAll, post, signedHeader } from "./smugmug.ts";
 import { Bar, fmtBytes } from "./progress.ts";
@@ -26,6 +27,9 @@ const FROM = opt("--from") ?? "0000-00";
 const TO = opt("--to") ?? "9999-99";
 const LIMIT = opt("--limit") ? Number(opt("--limit")) : Infinity;
 const SKIP_ELSEWHERE = args.includes("--skip-elsewhere");
+const INCLUDE_RAW = args.includes("--include-raw");
+const RAW_EXT = /\.(cr2|cr3|nef|nrw|arw|srf|sr2|dng|raf|orf|rw2|srw|pef|3fr|iiq|x3f)$/i;
+const FAILURES = "data/upload-failures.jsonl";
 const LOG = "data/uploaded.jsonl";
 const UPLOAD_URL = "https://upload.smugmug.com/";
 if (!["Private", "Unlisted", "Public"].includes(PRIVACY)) throw new Error("--privacy must be Private, Unlisted or Public");
@@ -49,6 +53,7 @@ const canonical = (p: string) => /\/(\d{4})\/\1-\d\d-\d\d\/[^/]+$/.test(p);
 
 interface Job { f: LocalFile; year: string; album: string; }
 const byMd5 = new Map<string, Job>();
+const skippedRaw: LocalFile[] = [];
 for (const f of local) {
   const m = f.path.match(DATED);
   if (!m) continue;
@@ -56,6 +61,10 @@ for (const f of local) {
   if (`${y}-${mo}` < FROM || `${y}-${mo}` > TO) continue;
   if (backedUp.has(f.md5) || done.has(f.md5)) continue;
   if (SKIP_ELSEWHERE && anywhere.has(f.md5)) continue;
+  if (!INCLUDE_RAW && RAW_EXT.test(f.name)) {
+    if (!skippedRaw.some((r) => r.md5 === f.md5)) skippedRaw.push(f);
+    continue;
+  }
   const prev = byMd5.get(f.md5);
   // Same photo in two folders (e.g. 2023_08_07 and 2023/2023-08-07): upload once, prefer YYYY/YYYY-MM-DD.
   if (!prev || (!canonical(prev.f.path) && canonical(f.path)))
@@ -74,6 +83,12 @@ for (const j of jobs) {
 }
 console.log(`\n${GO ? "UPLOAD" : "DRY RUN"}: ${jobs.length} files, ${fmtBytes(totalBytes)} into ${perAlbum.size} albums under "${FOLDER}"`);
 if (done.size) console.log(`(${done.size} already uploaded in earlier runs are skipped)`);
+if (skippedRaw.length)
+  console.log(
+    `(${skippedRaw.length} RAW files, ${fmtBytes(skippedRaw.reduce((s, f) => s + f.size, 0))}, skipped: SmugMug needs the Source add-on for RAW. ` +
+      `Pass --include-raw if you have it. List: data/raw-not-uploaded.txt)`,
+  );
+writeFileSync("data/raw-not-uploaded.txt", skippedRaw.map((f) => f.path).join("\n") + (skippedRaw.length ? "\n" : ""));
 for (const [k, a] of perAlbum) console.log(`  ${k.padEnd(36)} ${String(a.n).padStart(5)}  ${fmtBytes(a.bytes).padStart(8)}`);
 if (!GO) {
   console.log(`\nNothing uploaded. New albums would be created as ${PRIVACY}. Re-run with --go to upload.`);
@@ -155,6 +170,7 @@ async function worker() {
       appendFileSync(LOG, JSON.stringify({ md5: j.f.md5, path: j.f.path, album: `${FOLDER}/${j.year}/${j.album}`, image: img?.ImageUri ?? null, at: new Date().toISOString() }) + "\n");
     } catch (e: any) {
       failed.push({ path: j.f.path, error: e.message });
+      appendFileSync(FAILURES, JSON.stringify({ path: j.f.path, error: e.message, at: new Date().toISOString() }) + "\n");
       bar.log(`  FAILED ${j.f.path}: ${e.message}`);
     }
     bar.tick(1, j.f.size, `${j.album}/${j.f.name}`);
@@ -163,5 +179,5 @@ async function worker() {
 await Promise.all(Array.from({ length: 3 }, worker));
 bar.finish();
 
-console.log(`\nUploaded ${jobs.length - failed.length} of ${jobs.length}.` + (failed.length ? ` ${failed.length} failed; re-run the same command to retry them.` : ""));
+console.log(`\nUploaded ${jobs.length - failed.length} of ${jobs.length}.` + (failed.length ? ` ${failed.length} failed (see ${FAILURES}); re-run the same command to retry them.` : ""));
 console.log(`Verify: pnpm scan:smugmug && pnpm compare  (uploads are confirmed by SmugMug's stored MD5)`);
