@@ -24,7 +24,9 @@
     "scan:local": "tsx src/scan-local.ts",
     "scan:smugmug": "tsx src/scan-smugmug.ts",
     "compare": "tsx src/compare.ts",
-    "upload": "tsx src/upload.ts"
+    "upload": "tsx src/upload.ts",
+    "outbox:sync": "tsx src/outbox.ts sync",
+    "share": "tsx src/outbox.ts share"
   },
   "devDependencies": {
     "tsx": "^4.19.0",

@@ -126,3 +126,42 @@ export async function post(creds: Creds, path: string, body: unknown): Promise<a
     throw new Error(`POST ${url} -> ${res.status}: ${(await res.text()).slice(0, 300)}`);
   }
 }
+
+/** Upload one file into an album. With replaceUri (an /api/v2/image/<key>-N Uri), replaces that image in place. */
+export async function uploadFile(
+  creds: Creds,
+  f: { path: string; name: string; size: number; md5: string; albumUri: string; replaceUri?: string },
+): Promise<any> {
+  const { createReadStream } = await import("node:fs");
+  const { Readable } = await import("node:stream");
+  const UPLOAD_URL = "https://upload.smugmug.com/";
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const headers: Record<string, string> = {
+        Authorization: signedHeader("POST", UPLOAD_URL, creds, { key: creds.token!, secret: creds.tokenSecret! }),
+        "Content-Length": String(f.size),
+        "Content-MD5": f.md5, // SmugMug verifies the bytes it receives against this
+        "X-Smug-AlbumUri": f.albumUri,
+        "X-Smug-FileName": f.name,
+        "X-Smug-ResponseType": "JSON",
+        "X-Smug-Version": "v2",
+      };
+      if (f.replaceUri) headers["X-Smug-ImageUri"] = f.replaceUri;
+      const res = await fetch(UPLOAD_URL, {
+        method: "POST",
+        headers,
+        body: Readable.toWeb(createReadStream(f.path)) as any,
+        duplex: "half",
+      } as RequestInit);
+      const body: any = await res.json().catch(() => ({}));
+      if (res.ok && body.stat === "ok") return body.Image;
+      const msg = `${res.status} ${body.code ?? ""} ${body.message ?? ""}`.trim();
+      if ((res.status === 429 || res.status >= 500) && attempt < 4) throw Object.assign(new Error(msg), { retry: true });
+      throw new Error(msg);
+    } catch (e: any) {
+      const retriable = e.retry || e.cause?.code === "ECONNRESET" || e.name === "TypeError";
+      if (!retriable || attempt >= 4) throw e;
+      await sleep(3000 * 2 ** attempt);
+    }
+  }
+}

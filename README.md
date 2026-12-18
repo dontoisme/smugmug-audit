@@ -61,6 +61,23 @@ pnpm upload --go               # upload the rest (resumable; re-run to retry fai
 
 RAW files (CR2, NEF, ARW, DNG, …) are skipped by default because SmugMug only accepts them with its paid **Source** add-on; they are listed in `data/raw-not-uploaded.txt`. Pass `--include-raw` if your account has Source. Failed uploads are logged to `data/upload-failures.jsonl`.
 
+## Sharing edited photos (outbox)
+
+Photo editors' built-in SmugMug publish (ON1, Lightroom) list every album in the account before each publish. The outbox skips that: mirror your sharing tree once, export into the matching local folder, then send only what's there.
+
+```sh
+pnpm outbox:sync                 # mirror the "Family" folder tree into ~/Pictures/SmugMug Outbox (--root to pick another)
+# export photos from your editor into an album folder in the outbox
+pnpm share                       # dry run: new / replace / unchanged per album
+pnpm share --go                  # send; sent files move to <outbox>/.published/
+pnpm share --go --create         # also create albums for folders you added (privacy copied from the parent folder)
+```
+
+- A photo whose filename is already in the album is **replaced in place** (keeps its link and comments); identical bytes are skipped.
+- Folders you add by hand become new albums (and folders above them) only with `--create`, so a typo never creates an album silently.
+- Files dropped in a SmugMug *folder* (not an album) are reported, not uploaded. Re-run `outbox:sync` after reorganising on SmugMug; it never deletes local folders.
+- Sends are logged to `data/published.jsonl`.
+
 Output lands in `data/` (gitignored):
 
 | File | Contents |
